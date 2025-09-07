@@ -1,0 +1,260 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Moneyline Bookie Balancer (Target Vig) — Pro</title>
+  <style>
+    :root { --bg:#0f172a; --card:#111827; --text:#e5e7eb; --muted:#9ca3af; --accent:#22c55e; --warn:#f59e0b; --danger:#ef4444; --void:#6b7280; }
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Cantarell,Noto Sans,Arial,"Apple Color Emoji","Segoe UI Emoji";}
+    .container{max-width:1100px;margin:24px auto;padding:0 16px;}
+    h1{font-size:1.6rem;margin:0 0 12px}
+    h2{font-size:1.15rem;margin:0 0 8px;color:var(--muted)}
+    .grid{display:grid;gap:12px}
+    @media(min-width:900px){.grid-2{grid-template-columns:1fr 1fr} .grid-3{grid-template-columns:1fr 1fr 1fr}}
+    .card{background:var(--card);border:1px solid #1f2937;border-radius:16px;box-shadow:0 6px 24px rgba(0,0,0,.25)}
+    .card .content{padding:16px}
+    label{display:block;font-size:.9rem;margin-bottom:6px;color:var(--muted)}
+    input, select, textarea{width:100%;padding:10px 12px;border-radius:12px;border:1px solid #374151;background:#0b1220;color:var(--text)}
+    textarea{min-height:42px;resize:vertical}
+    .btn{display:inline-block;background:var(--accent);color:#052e16;border:none;border-radius:12px;padding:10px 14px;font-weight:700;cursor:pointer}
+    .btn.secondary{background:#3b82f6;color:#051937}
+    .btn.ghost{background:#1f2937;color:#cbd5e1}
+    .btn.warn{background:#78350f;color:#fde68a}
+    .muted{color:var(--muted)}
+    ul{margin:8px 0;padding-left:18px}
+    .pill{display:inline-block;padding:4px 10px;border-radius:999px;background:#1f2937;font-size:.8rem;margin-right:6px}
+    .warn{color:var(--warn)}
+    .danger{color:var(--danger)}
+    .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace}
+    .footer{font-size:.85rem;color:var(--muted);margin-top:10px}
+    .kpi{font-weight:700}
+    .hr{height:1px;background:#1f2937;margin:12px 0}
+    .small{font-size:.9rem}
+    .flex{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+    .switch{display:flex;align-items:center;gap:10px}
+    .switch input{width:auto}
+    table{width:100%;border-collapse:collapse}
+    th, td{padding:8px;border-bottom:1px solid #1f2937;text-align:left;vertical-align:top}
+    th{color:#cbd5e1;font-weight:600}
+    .right{text-align:right}
+    .badge{padding:2px 8px;border-radius:999px;background:#0b1220;border:1px solid #22304b}
+    .void{color:var(--void); text-decoration: line-through;}
+    .badge-void{background:#2b2f36;border-color:#374151;color:#9ca3af}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Moneyline Bookie Balancer <span class="muted">(Pro: Both Sides + Bets)</span></h1>
+    <div class="muted" id="marketTitleDisplay"></div>
+
+    <div class="grid grid-3">
+      <div class="card">
+        <div class="content">
+          <h2>Market Setup</h2>
+          <label>Market Title</label>
+          <input id="marketTitle" placeholder="e.g., Chiefs @ Chargers" />
+          <div class="hr"></div>
+          <label>Fixed Overround (THP) % <span class="muted">(sum of implied probs − 100)</span></label>
+          <input id="overroundPct" value="4.5" />
+          <div class="hr"></div>
+          <div class="grid grid-2">
+            <div>
+              <label>Initial Favorite ML (neg)</label>
+              <input id="favStart" value="-150"/>
+            </div>
+            <div>
+              <label>Initial Dog ML (pos)</label>
+              <input id="dogStart" value="+130"/>
+            </div>
+          </div>
+          <div class="hr"></div>
+          <label>Target Hold on Handle % <span class="muted">(for single-side helper)</span></label>
+          <input id="targetHoldPct" value="5"/>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="content">
+          <h2>Auto-Adjusted Odds (Both Sides)</h2>
+          <div id="autoOdds"></div>
+          <div class="small muted">Auto odds keep the chosen overround and tilt toward the under-bet side based on current stacks.</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="content">
+          <h2>Book Snapshot</h2>
+          <div id="snapshot"></div>
+          <div class="hr"></div>
+          <h2>Exposure Preview (at Auto Odds)</h2>
+          <div id="exposurePreview" class="small"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:12px">
+      <div class="content">
+        <h2>Controls & Limits</h2>
+        <div class="grid grid-3">
+          <div class="switch">
+            <input type="checkbox" id="marketOpen" checked>
+            <label for="marketOpen"><strong>Market Open</strong> (toggle to close)</label>
+          </div>
+          <div>
+            <label>Max Stake per Bet ($)</label>
+            <input id="maxPerBet" value="1000"/>
+          </div>
+          <div>
+            <label>Max Total per Bettor ($)</label>
+            <input id="maxPerBettor" value="5000"/>
+          </div>
+        </div>
+        <div class="grid grid-3" style="margin-top:8px">
+          <div>
+            <label>When over a limit</label>
+            <select id="limitBehavior">
+              <option value="cap">Cap to limit</option>
+              <option value="reject">Reject bet</option>
+            </select>
+          </div>
+          <div>
+            <label>Max Market Handle ($)</label>
+            <input id="maxMarketHandle" value="20000"/>
+          </div>
+          <div>
+            <label>Market status</label>
+            <div id="marketStatus" class="pill">Open</div>
+          </div>
+        </div>
+        <div class="grid grid-3" style="margin-top:8px">
+          <div>
+            <label>Max Exposure if Favorite Wins ($)</label>
+            <input id="maxExpoFav" value="2000"/>
+          </div>
+          <div>
+            <label>Max Exposure if Dog Wins ($)</label>
+            <input id="maxExpoDog" value="2000"/>
+          </div>
+          <div>
+            <label>Backup / Restore</label>
+            <div class="flex">
+              <button class="btn ghost" id="exportBook">Export Book</button>
+              <button class="btn ghost" id="importBook">Import Book</button>
+              <button class="btn ghost" id="clearLocal">Clear Local Backup</button>
+              <button class="btn ghost" id="duplicateMarket">Duplicate Market</button>
+              <input type="file" id="importFile" accept="application/json" style="display:none"/>
+            </div>
+          </div>
+        </div>
+        <div class="small muted" style="margin-top:6px">
+          Exposure caps are worst-case loss thresholds using starting odds. Voided tickets are excluded from all limits/stack calcs.
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:12px">
+      <div class="content">
+        <h2>Post a Bet</h2>
+        <div class="grid grid-3">
+          <div>
+            <label>Bettor Name</label>
+            <input id="bettor" placeholder="e.g., Alex R." />
+          </div>
+          <div>
+            <label>Side</label>
+            <select id="side">
+              <option value="fav">Favorite</option>
+              <option value="dog">Underdog</option>
+            </select>
+          </div>
+          <div>
+            <label>Stake ($)</label>
+            <input id="stake" placeholder="e.g., 200"/>
+          </div>
+        </div>
+        <div class="grid grid-1" style="margin-top:8px">
+          <div>
+            <label>Notes (optional)</label>
+            <textarea id="notes" placeholder="ticket#, payment method, contact, etc."></textarea>
+          </div>
+        </div>
+        <div class="flex" style="margin-top:10px">
+          <button class="btn" id="addBet">Add Bet</button>
+          <button class="btn ghost" id="clearBets">Clear All Bets</button>
+          <button class="btn secondary" id="exportCsv">Export CSV</button>
+          <span class="muted small">Odds auto-recompute after each bet.</span>
+        </div>
+        <div id="limitNotice" class="small" style="margin-top:8px"></div>
+      </div>
+    </div>
+
+    <div class="grid grid-2" style="margin-top:12px">
+      <div class="card">
+        <div class="content">
+          <h2>Bets Ledger</h2>
+          <div id="betsTable"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="content">
+          <h2>Single-Side Helper (Meets Target Hold)</h2>
+          <div id="singleSideHelper"></div>
+          <div class="small muted">This suggests a one-side move & new action needed to lock in the target hold.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Single Settlement panel (clean) -->
+    <div class="card" style="margin-top:12px">
+      <div class="content">
+        <h2>Settlement</h2>
+        <div class="grid grid-3">
+          <div>
+            <label>Winning Side</label>
+            <select id="winnerSide">
+              <option value="fav">Favorite</option>
+              <option value="dog">Underdog</option>
+            </select>
+          </div>
+          <div>
+            <label>Price Basis</label>
+            <select id="settleBasis">
+              <option value="ticket">Ticket Price (at bet time)</option>
+              <option value="start">Starting Odds</option>
+            </select>
+          </div>
+          <div>
+            <label>&nbsp;</label>
+            <button class="btn secondary" id="gradeTickets">Grade Tickets</button>
+            <button class="btn ghost" id="ungradeMarket">Ungrade Market</button>
+          </div>
+        </div>
+        <div class="small muted" style="margin-top:6px">
+          Ticket Price uses the auto-quoted ML captured when each bet was posted. Older imports without stored prices fall back to starting odds automatically.
+        </div>
+        <div class="hr"></div>
+        <div id="settlementSummary"></div>
+        <div class="flex" style="margin-top:10px">
+          <button class="btn secondary" id="exportPayouts">Export Payout Report</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:12px">
+      <div class="content small">
+        <strong>How auto odds work (both sides):</strong>
+        <div class="hr"></div>
+        <p>We transform current stacks into target implied probabilities keeping a fixed overround O = 1 + (overround%/100). If current stacks are F and U, we set <span class="mono">p_f = O · F/(F+U)</span> and <span class="mono">p_d = O · U/(F+U)</span>, then convert to moneylines. This tilts prices toward the under‑bet side while preserving your chosen theoretical edge in the odds themselves.</p>
+        <p>American ML conversions: if <span class="mono">p ≥ 0.5</span> → <span class="mono">ML = −100·p/(1−p)</span>; if <span class="mono">p < 0.5</span> → <span class="mono">ML = +100·(1−p)/p</span>.</p>
+        <p><em>Note:</em> Adjusting odds cannot change exposure already taken. Profit is not guaranteed on existing handle; it is steered for future flow. Use the single‑side helper to compute price + new action needed to lock in a desired handle‑level hold.</p>
+        <p class="footer">Legal: booking may require a license where you live. Educational use only.</p>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
